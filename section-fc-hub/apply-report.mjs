@@ -24,54 +24,59 @@ const P = (name, pos, rating, extra = {}) => ({
 });
 
 // Oldest first: they go in in this order, so player form and team form
-// read in date order. No matchday squad was posted for these two, so
-// there's no squadId and no positions, except Jeven in goal on 16 Nov.
+// read in date order. The last two games of Autumn 2026. No matchday squad
+// was posted for either, so there's no squadId; Jeven was in goal both times.
 const MATCHES = [
   {
-    date:        "Mon 9 Nov 2026",
-    opponent:    "RBCC FC",
-    sfcScore:    7,
-    oppScore:    1,
-    publishedAt: Date.UTC(2026, 10, 9, 21, 30),
+    date:        "Mon 23 Nov 2026",
+    opponent:    "Youre getting 5%",
+    sfcScore:    5,
+    oppScore:    5,
+    publishedAt: Date.UTC(2026, 10, 23, 21, 30),
     squadId:     null,
-    // In the order the gaffa rated them. No Man of the Match named.
+    // McNulty's star is Man of the Match: two goals, the second the
+    // last-minute equaliser.
     players: [
-      P("Chiz",           "", "9.5", { goals: 4 }),
-      P("Tom Goldsby",    "", "9",   { goals: 1, assists: 2 }),
-      P("Hayden Hunter",  "", "8.5", { assists: 2 }),
-      P("George Mcnulty", "", "8.5", { goals: 1, assists: 1 }),
-      P("Ben Higgs",      "", "8.5", { goals: 1 }),
-      P("Jeven Dhillon",  "", "8.5", { assists: 1 }),
+      P("Jeven Dhillon",  "GK", "8.5"),
+      P("Ben Higgs",      "",   "8.5", { goals: 1 }),
+      P("Hayden Hunter",  "",   "8.5", { goals: 1 }),
+      P("George Mcnulty", "",   "8.5", { goals: 2, motm: true }),
+      P("Mo",             "",   "8.5"),
+      P("Chiz",           "",   "8.5", { goals: 1 }),
     ],
     reportText: [
-      "Now that's more like it. One of our best performances in a long time.",
-      "Chiz ran the show from the start, helping himself to a first-half hat-trick and adding a fourth for good measure. Every time the ball came near him in the box, it ended up in the net.",
-      "The football was a joy to watch. Some lovely one-twos carved RBCC open again and again. Golds, Higgs and Mcnults got themselves on the scoresheet too to round off a brilliant team display.",
-      "At the back we defended well for the most part, and were only a whisker away from a clean sheet. If we're being picky, we were a touch open at times and a sharper attacking side might have tested us more, but that's a minor note on a day when almost everything clicked.",
-      "A statement win and a performance to build on.",
+      "Fell 3-0 down in the first half and it looked like being one of those days. Sloppy start, goals leaking, heads could easily have gone.",
+      "Instead the lads dug in. Pure fight, passion and finesse. Every time the game tried to get away from us, we dragged it back. Hayd, Chiz and Higgs all got on the scoresheet, and McNulty was already among the goals.",
+      "4-5 down with seconds to go. Time running out, and most teams fold there.",
+      "Not this one. Last minute, McNulty. Second goal of the day, 5-5, and the place went mental 🎯",
+      "From three down to being behind late on, and still we got there. Proper character from everyone, and a point that felt like a win 👏",
     ].join("\n\n"),
   },
   {
-    date:        "Mon 16 Nov 2026",
-    opponent:    "Karachi Athletic FC",
+    date:        "Mon 30 Nov 2026",
+    opponent:    "Booty & Boys",
     sfcScore:    10,
-    oppScore:    3,
-    publishedAt: Date.UTC(2026, 10, 16, 21, 30),
+    oppScore:    5,
+    publishedAt: Date.UTC(2026, 10, 30, 22, 0),
     squadId:     null,
-    // Jeven's star is Man of the Match, in goal.
+    // In the order the report rated them. Mo's star is Man of the Match.
     players: [
-      P("Jeven Dhillon",  "GK", "9.5", { motm: true }),
-      P("Chiz",           "",   "9",   { goals: 2, assists: 3 }),
-      P("Hayden Hunter",  "",   "9",   { goals: 1, assists: 3 }),
-      P("George Mcnulty", "",   "9",   { goals: 2 }),
-      P("Ben Higgs",      "",   "9",   { goals: 3, assists: 2 }),
-      P("Tom Goldsby",    "",   "9",   { goals: 2 }),
+      P("Mo",             "",   "9.5", { goals: 4, assists: 2, motm: true }),
+      P("Chiz",           "",   "9.5", { goals: 4, assists: 1 }),
+      P("Ben Higgs",      "",   "9",   { assists: 3 }),
+      P("Hayden Hunter",  "",   "8.5", { goals: 1, assists: 1 }),
+      P("George Mcnulty", "",   "8.5", { goals: 1 }),
+      P("Tom Goldsby",    "",   "8.5"),
+      P("Jeven Dhillon",  "GK", "8.5", { assists: 1 }),
+      P("Guy Horton",     "",   "9"),
     ],
     reportText: [
-      "Ten goals and a man of the match between the sticks. Not a bad day at the office.",
-      "This was a proper team performance from front to back. Higgs walked away with a hat-trick, Chiz, Mcnults and Goldsby bagged a brace each. The creativity was just as impressive, with Chiz and Hayden pulling the strings for three assists apiece and the ball moving quickly and cleanly all game.",
-      "But the headline belongs to Jeve. In goal today, he pulled off a string of brilliant saves to keep them at bay whenever they did get a sight of goal, and fully earned his man of the match.",
-      "We defended well, carried more threat going forward, and never really looked troubled. Great team performance, simple as that.",
+      "What a way to sign off the season. Ten goals against the league leaders, and a result nobody will forget in a hurry.",
+      "Booty and Boys came into this top of the table, and having beaten us 6-4 earlier in the season, they'd have fancied it. Instead we played some of our best football of the year. The goals we conceded were mostly down to accidents rather than anything they carved open, and the effort and fight across the pitch was outstanding.",
+      "Up front, Chiz and Mo simply couldn't miss. Four goals each, with every chance that fell their way ending up in the net as the lead stretched further and further. Mo just edges man of the match with two assists on top of his four, but a huge shout out to Chiz for a brilliant performance of his own. McNulty and Hayden got in on the act too, and Higgs was the creative heart of it all with three assists.",
+      "It's been a great season. The 7-1 demolition of RBFC, eleven past Karachi, that stunning late comeback for a 5-5 against You're Getting 5%, and now this. We've given ourselves a real chance of finishing second, which is all we could ask for.",
+      "Well done lads. The work rate has gone up, we've brought in some great players, and there's every reason to kick on and keep climbing next season.",
+      "From me and the gaffa, it's been a pleasure playing with you all and long may our success continue 🫡",
     ].join("\n\n"),
   },
 ];

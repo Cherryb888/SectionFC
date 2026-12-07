@@ -1,14 +1,25 @@
 // ── Autumn 2026 · Division 1 ─────────────────────────────────────────────────
-// The live season: ten gameweeks, Mon 28 Sep to Mon 30 Nov 2026. Six teams,
-// each playing the other five home and away.
+// Mon 28 Sep – Mon 30 Nov 2026. Ten gameweeks, six teams, everyone home and
+// away once. Finished third: unbeaten in the last five, and ten past the
+// league leaders on the final night.
 //
-// Each week: move the gameweek from FIXTURES to the top of RESULTS and add
-// the scores (hg/ag). The league table is worked out from RESULTS, so there's
-// no separate table to keep in step.
-//
-// Pigs and WSOPC FC, who were in Division 1 last season, aren't in it.
+// This season is closed, so nothing in here changes again. The Autumn 2026
+// Review and the Autumn 2026 views on Matches, Table and Squad Stats read from
+// this file rather than from the live data, which belongs to Winter 2026/27.
 
 const RESULTS = [
+  // The league took its results and final table down before the last two
+  // gameweeks were copied across. Our two scores are from the gaffa's reports;
+  // the other four games on those nights (Booty & Boys v RBCC FC, Drew Peacock
+  // FC v Karachi Athletic FC, Drew Peacock FC v Youre getting 5% and Karachi
+  // Athletic FC v RBCC FC) were never seen, so they aren't listed. The final
+  // table below accounts for them.
+  { date:"Mon 30 Nov 2026", matches:[
+    { time:"8:30 PM", home:"SECTION FC", away:"Booty & Boys", hg:10, ag:5, pitch:"Pitch 2" },
+  ]},
+  { date:"Mon 23 Nov 2026", matches:[
+    { time:"7:50 PM", home:"Youre getting 5%", away:"SECTION FC", hg:5, ag:5, pitch:"Pitch 2" },
+  ]},
   { date:"Mon 16 Nov 2026", matches:[
     { time:"7:10 PM", home:"RBCC FC", away:"Drew Peacock FC", hg:2, ag:6, pitch:"Pitch 1" },
     { time:"7:10 PM", home:"SECTION FC", away:"Karachi Athletic FC", hg:10, ag:3, pitch:"Pitch 2" },
@@ -52,25 +63,113 @@ const RESULTS = [
   ]},
 ];
 
-// The league's fixture list, in the order it published it.
-const FIXTURES = [
-  { date:"Mon 23 Nov 2026", matches:[
-    { time:"7:50 PM", home:"Booty & Boys", away:"RBCC FC", pitch:"Pitch 1" },
-    { time:"7:50 PM", home:"Youre getting 5%", away:"SECTION FC", pitch:"Pitch 2" },
-    { time:"8:30 PM", home:"Drew Peacock FC", away:"Karachi Athletic FC", pitch:"Pitch 1" },
-  ]},
-  { date:"Mon 30 Nov 2026", matches:[
-    { time:"7:10 PM", home:"Drew Peacock FC", away:"Youre getting 5%", pitch:"Pitch 2" },
-    { time:"7:10 PM", home:"Karachi Athletic FC", away:"RBCC FC", pitch:"Pitch 1" },
-    { time:"8:30 PM", home:"SECTION FC", away:"Booty & Boys", pitch:"Pitch 2" },
-  ]},
+// Final Division 1 table. Worked out from every result above, plus the four
+// games the league never showed us, as the club has them: Karachi beat Drew
+// Peacock and RBCC (+6 points, +2 goal difference between them), and Youre
+// getting 5% beat Drew Peacock (+3, +2). Booty & Boys v RBCC FC is left out
+// altogether, so both stay on nine games: nobody knows how it went, and no
+// result in it could move anyone past us or past Booty & Boys at the top.
+const LEAGUE_TABLE = [
+  { pos:1, team:"Booty & Boys",        pl: 9, w:7, d:0, l:2, gf:51, ga:36, gd: 15, pts:21 },
+  { pos:2, team:"Youre getting 5%",    pl:10, w:6, d:1, l:3, gf:37, ga:28, gd:  9, pts:19 },
+  { pos:3, team:"SECTION FC",          pl:10, w:5, d:3, l:2, gf:57, ga:39, gd: 18, pts:18 },
+  { pos:4, team:"Karachi Athletic FC", pl:10, w:5, d:0, l:5, gf:35, ga:42, gd: -7, pts:15 },
+  { pos:5, team:"Drew Peacock FC",     pl:10, w:2, d:1, l:7, gf:30, ga:38, gd: -8, pts: 7 },
+  { pos:6, team:"RBCC FC",             pl: 9, w:1, d:1, l:7, gf:18, ga:45, gd:-27, pts: 4 },
 ];
+
+// Final season totals, copied out of the live Firestore `stats` collection on
+// Mon 7 Dec 2026 before it was zeroed for Winter 2026/27 (the same numbers are
+// in seasonArchive/autumn-2026). Every one of the 57 league goals is in here.
+const FINAL_STATS = {
+  "Jeven Dhillon":  { apps:10, goals: 1, assists:4, yellows:0, reds:0, cleanSheets:0, motm:2 },
+  "Ben Higgs":      { apps: 9, goals: 8, assists:8, yellows:0, reds:0, cleanSheets:0, motm:0 },
+  "Hayden Hunter":  { apps: 9, goals: 5, assists:8, yellows:0, reds:0, cleanSheets:0, motm:1 },
+  "George Mcnulty": { apps: 8, goals: 8, assists:1, yellows:0, reds:0, cleanSheets:0, motm:2 },
+  "Tom Goldsby":    { apps: 8, goals: 8, assists:5, yellows:0, reds:0, cleanSheets:0, motm:0 },
+  "Chiz":           { apps: 7, goals:15, assists:4, yellows:0, reds:0, cleanSheets:0, motm:1 },
+  "Guy Horton":     { apps: 6, goals: 1, assists:0, yellows:0, reds:0, cleanSheets:0, motm:0 },
+  "Mo":             { apps: 5, goals: 8, assists:3, yellows:0, reds:0, cleanSheets:0, motm:2 },
+  "Mooney":         { apps: 3, goals: 2, assists:4, yellows:0, reds:0, cleanSheets:0, motm:0 },
+  "Josh Allenby":   { apps: 2, goals: 1, assists:0, yellows:0, reds:0, cleanSheets:0, motm:0 },
+  "Lee Trundle":    { apps: 1, goals: 0, assists:0, yellows:0, reds:0, cleanSheets:0, motm:0 },
+  "Max H":          { apps: 1, goals: 0, assists:0, yellows:0, reds:0, cleanSheets:0, motm:0 },
+};
+
+// The words on the Autumn 2026 Review screen. Every number on that page comes
+// from the table, results and final stats above, so the two can't disagree.
+const SEASON_REVIEW = {
+  season:   "Autumn 2026",
+  division: "Division 1",
+  title:    "THE CLIMB",
+  verdict:  "3RD",
+  medal:    "🥉",
+  verdictColor: "#e0a46a",
+  // The night it turned: the 4-2 at Drew Peacock, and Guy's screamer. Not a
+  // game lost after it.
+  turnDate: "Mon 2 Nov 2026",
+  split: {
+    kicker: "◆ A SEASON OF TWO HALVES",
+    title:  "FINDING THE GEARS",
+    before: "THE FIRST FIVE",
+    after:  "THE LAST FIVE",
+  },
+  standfirst: "Two 4-0 leads thrown away in the first fortnight. Then unbeaten in the last five, the best attack in the division, and ten past the leaders to finish.",
+
+  story: [
+    "It started like a bad habit. 4-0 up against Drew Peacock on the opening night and drawn 6-6. 4-0 up at RBCC a week later and drawn 4-4. Two games, two leads that should have won them, two points. \"At this point we might just be doing it for the drama\" was the line, and it was fair.",
+    "October taught us how to win the tight ones and how not to. Chiz's hat-trick got us over the line 5-4 at Karachi. Youre getting 5% edged us 3-2 on the night Mooney went out on loan with a goal from distance. Booty & Boys, unbeaten and top, beat us 6-4. Five games in we had five points, and the table said mid-table.",
+    "Then Drew Peacock again, and this time we kept hold of it. 4-2, Jeven Man of the Match, and Guy smashing one in from an angle that called for a cross. From that night on nobody beat us. 7-1 against RBCC with four for Chiz. 10-3 against Karachi with a hat-trick for Higgs. 3-0 down at Youre getting 5% and level in the last minute through McNulty.",
+    "And the finale. Booty & Boys came in top of the league, having beaten us 6-4 a month earlier. They went home having conceded ten. Mo four, Chiz four, Higgs three assists. Thirteen points from the last five games, fifty-seven goals in ten, the best goal difference in the division, and third place: three spots higher than last season, in half the games.",
+  ],
+
+  // Written by hand — one for everyone who pulled on the shirt this season.
+  props: [
+    { name:"Jeven Dhillon",  tag:"🧤 Every single minute",   text:"The only man to play all ten. Man of the Match twice, both times from the back: a 9.5 in the 4-2 at Drew Peacock that turned the season, and a 9.5 in goal in the 10-3 against Karachi with a string of saves whenever they got a sight of it. Four assists on top. The constant." },
+    { name:"Chiz",           tag:"⚽ Golden Boot",           text:"Fifteen goals in seven games. A hat-trick and Man of the Match at Karachi, four in the 7-1 against RBCC, four more in the 10-5 against the leaders. Every time the ball came near him in the box it ended up in the net, and it wasn't luck — it happened in seven games out of seven." },
+    { name:"Ben Higgs",      tag:"🎩 Sixteen goal involvements", text:"Eight goals and eight assists. A half-way chip at RBCC, a tight-angle finish against Booty & Boys, a hat-trick in the 10-3, then three assists on the last night as the creative heart of the best performance of the year. Nobody did more for the goals column." },
+    { name:"Hayden Hunter",  tag:"👑 The provider",          text:"Five goals, eight assists and Man of the Match in the 4-6 at Booty & Boys, our best performance in a defeat. Three assists in the 10-3, a goal in the comeback 5-5, a goal and an assist in the finale. Did all of it while stepping up as assistant manager." },
+    { name:"George Mcnulty", tag:"🎯 The equaliser",          text:"Eight goals and Man of the Match twice. Put us ahead against Youre getting 5% in October, curled one into the bottom corner at Booty & Boys, and then, at 4-5 down with seconds left at Youre getting 5%, scored the goal of the season to make it 5-5. The place went mental." },
+    { name:"Tom Goldsby",    tag:"⚡ Off the mark early",     text:"Scored inside the opening minutes of the opening night and kept doing it — \"as is becoming tradition.\" Eight goals and five assists, a brace against Karachi, two assists in the 7-1, and a 9 in four games running in the run-in." },
+    { name:"Mo",             tag:"⭐ Big nights",             text:"A hat-trick and Man of the Match on the opening night. The opener in the 4-2 that turned it. Then four goals, two assists and Man of the Match against the league leaders to finish. Eight goals in five games, and two of the best individual nights we've had." },
+    { name:"Guy Horton",     tag:"💥 Broke his duck",         text:"Mo sent him down the line at Drew Peacock, the angle was tight, the sensible option was a cross, and Guy is never one for the sensible option. Smashed in a screamer to break his duck, on the night the season turned. A 9 there and a 9 in the finale." },
+    { name:"Mooney",         tag:"✈️ Out on loan",            text:"Two goals and four assists in three games before heading out on loan, including a goal and an assist at RBCC, two assists at Karachi, and a cracking long shot as his send-off against Youre getting 5%. Gracias for everything. Come back soon." },
+    { name:"Josh Allenby",   tag:"Calm finish",              text:"Two games, and a calm finish in the 5-4 at Karachi that we needed every goal of." },
+    { name:"Max H",          tag:"⭐ Debut 9",                text:"One game, the 4-2 at Drew Peacock, and a 9 on debut on the night the season turned. Not a bad start." },
+    { name:"Lee Trundle",    tag:"Debut",                    text:"Debut on the opening night, the 6-6 with Drew Peacock, and an 8 for it." },
+  ],
+
+  manager: {
+    name: "Guy Horton",
+    tag:  "🗣️ The gaffa",
+    text: [
+      "Last season he kept us up. This season he moved us up. Sixth to third, a points-per-game that went from barely over one to nearly two, and a side that scored more than anyone in the division.",
+      "He fixed the thing that cost us in the first fortnight. Two 4-0 leads became two draws, the message was to set up shop when we're winning, and by November we were seeing games out — 4-2, 7-1, 10-3 — and coming back in the ones we weren't, from 3-0 down at Youre getting 5%.",
+      "He did it with Mooney gone on loan, Dani still injured and the squad rotating every week, and found room for Mo and Chiz to do what they did. A 9 of his own in the finale, voice on full volume all night. Long may it continue, gaffa.",
+    ],
+  },
+
+  // Lines for the scrolling ticker on the home page while this is last season.
+  headlines: [
+    "UNBEATEN IN THE LAST FIVE",
+    "10-5 v THE LEAGUE LEADERS ON THE FINAL NIGHT",
+    "CHIZ: 15 GOALS IN 7 GAMES",
+    "57 GOALS · THE BEST ATTACK IN THE DIVISION",
+    "MCNULTY, LAST MINUTE: 5-5 FROM 3-0 DOWN",
+    "HIGGS: 8 GOALS, 8 ASSISTS",
+  ],
+
+  signoff: "Sixth to third. Unbeaten in five. Ten past the leaders. Now go again. 🟡⚫",
+};
 
 export const SEASON_AUTUMN_2026 = {
   id:        "autumn-2026",
   label:     "Autumn 2026",
   division:  "Division 1",
   startsAt:  Date.UTC(2026, 8, 28),  // Mon 28 Sep 2026
+  table:     LEAGUE_TABLE,
+  tableNote: "Final table. The league took it down before the last two weeks were copied; four results are as the club has them, and Booty & Boys v RBCC FC was never posted.",
   results:   RESULTS,
-  fixtures:  FIXTURES,
+  stats:     FINAL_STATS,
+  review:    SEASON_REVIEW,
 };

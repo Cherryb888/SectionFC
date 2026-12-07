@@ -6,6 +6,7 @@ import {
 import { ShareButton, useShareableCard } from './share';
 import { SEASON_2026 } from './seasons/2026';
 import { SEASON_AUTUMN_2026 } from './seasons/autumn-2026';
+import { SEASON_WINTER_2026_27, VACANCY } from './seasons/winter-2026-27';
 
 // ── Constants ────────────────────────────────────────────────────────────────
 const ADMIN_PIN = 'sfc2024'; // Change this to your own PIN
@@ -73,15 +74,22 @@ const playerTag = name => {
 // one, and that's the file the weekly results go in. ARCHIVE is every closed
 // season, newest first, for the season switches on Results, Table and Squad
 // Stats.
-const SEASON  = SEASON_AUTUMN_2026;
-const ARCHIVE = [SEASON_2026];
+const SEASON  = SEASON_WINTER_2026_27;
+const ARCHIVE = [SEASON_AUTUMN_2026, SEASON_2026];
 const SEASONS = [SEASON, ...ARCHIVE];
+
+// The league's unfilled slot shows as TBC wherever a team name goes.
+const teamName = t => t === VACANCY ? "TBC (vacancy)" : t;
 
 // Works a league table out from a season's results: points, then goal
 // difference, then goals scored. Teams level on all three share a position.
-const buildTable = results => {
+// `teams` puts everyone in from the start, so the table shows before a ball
+// is kicked; until a team has played, it's listed in alphabetical order
+// without a shared position.
+const buildTable = (results, teams = []) => {
   const rows = {};
   const row = team => (rows[team] ??= { team, pl:0, w:0, d:0, l:0, gf:0, ga:0 });
+  teams.forEach(row);
   results.forEach(gw => gw.matches.forEach(m => {
     const h = row(m.home), a = row(m.away);
     h.pl++; a.pl++;
@@ -97,12 +105,12 @@ const buildTable = results => {
   let pos = 0;
   return sorted.map((r, i) => {
     const prev = sorted[i - 1];
-    if (!prev || prev.pts !== r.pts || prev.gd !== r.gd || prev.gf !== r.gf) pos = i + 1;
+    if (!prev || !r.pl || prev.pts !== r.pts || prev.gd !== r.gd || prev.gf !== r.gf) pos = i + 1;
     return { pos, ...r };
   });
 };
 // A closed season keeps the league's own final table; the live one is built.
-const tableFor = s => s.table || buildTable(s.results);
+const tableFor = s => s.table || buildTable(s.results, s.teams);
 // "=3" when another team shares the position.
 const posLabel = (row, table) => `${table.some(t => t !== row && t.pos === row.pos) ? "=" : ""}${row.pos}`;
 const ordinal  = n => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th","st","nd","rd"][n % 10] || "th");
@@ -212,6 +220,108 @@ const scorePredict = (pred, res) => {
   return {pts:0, label:"No points"};
 };
 
+
+// ── Across every season ─────────────────────────────────────────────────────
+// Oldest season first, each of our games tagged with the season it was in.
+const HISTORY = () => [...SEASONS].reverse().map(s => ({
+  season: s,
+  run:    seasonRun(s.results).map(g => ({ ...g, season: s })),
+  row:    tableFor(s).find(t => isSFC(t.team)),
+}));
+const ALL_GAMES = () => HISTORY().flatMap(h => h.run);
+
+// Our record against one team across every season.
+const headToHead = opp => runTotals(ALL_GAMES().filter(g => teamKey(g.opp) === teamKey(opp)));
+
+// Longest run of games matching `test`, with where it started and ended.
+const longestRun = (games, test) => {
+  let best = { n: 0 }, cur = 0;
+  games.forEach((g, i) => {
+    cur = test(g) ? cur + 1 : 0;
+    if (cur > best.n) best = { n: cur, from: games[i - cur + 1], to: g };
+  });
+  return best;
+};
+
+// League-only player totals across every season: the closed seasons' final
+// stats plus the live season's, with each season's line kept for the
+// breakdown.
+const careerTotals = liveStats => {
+  const out = {};
+  const add = (season, data) => Object.entries(data || {}).forEach(([name, s]) => {
+    if (!(s.apps > 0)) return;
+    const p = (out[name] ??= { name, seasons: [], ...Object.fromEntries(STAT_KEYS.map(k => [k, 0])) });
+    STAT_KEYS.forEach(k => { p[k] += s[k] || 0; });
+    p.seasons.push({ season, ...s });
+  });
+  [...ARCHIVE].reverse().forEach(a => add(a, a.stats));
+  add(SEASON, liveStats);
+  return out;
+};
+
+// ── Motion ──────────────────────────────────────────────────────────────────
+const reducedMotion = () =>
+  typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+// Counts a number up from zero the first time it's shown. Anything that
+// isn't a number is shown as it is.
+function CountUp({ to, duration = 1000, format = n => n }) {
+  const target = typeof to === "number" && isFinite(to) ? to : null;
+  const [v, setV] = useState(target == null || reducedMotion() ? target : 0);
+  useEffect(() => {
+    if (target == null || reducedMotion()) { setV(target); return; }
+    let raf, start;
+    const step = t => {
+      start ??= t;
+      const p = Math.min(1, (t - start) / duration);
+      setV(Math.round(target * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target, duration]);
+  return <>{target == null ? to : format(v)}</>;
+}
+
+// A scrolling strip of headlines, like the bottom of a sports channel.
+function Ticker({ items }) {
+  if (!items.length) return null;
+  const line = items.join("   ◆   ") + "   ◆   ";
+  return (
+    <div className="ticker" role="marquee" aria-label={items.join(". ")} data-share-hide="1">
+      <div className="ticker-tag">SFC</div>
+      <div className="ticker-window">
+        <div className="ticker-track" style={{animationDuration:`${Math.max(28, line.length / 4)}s`}}>
+          <span>{line}</span><span aria-hidden="true">{line}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// A one-off burst of club-coloured paper. Decoration only: it's left out of
+// share images and skipped when the phone asks for less motion.
+function Confetti({ pieces = 36, colors = ["#e8ff00", "#ffffff", "#e0a46a", "#e8ff00"] }) {
+  const [bits] = useState(() => Array.from({ length: pieces }, (_, i) => ({
+    left:  Math.random() * 100,
+    delay: Math.random() * .9,
+    dur:   2.2 + Math.random() * 1.6,
+    size:  5 + Math.random() * 6,
+    rot:   Math.random() * 360,
+    drift: (Math.random() - .5) * 120,
+    color: colors[i % colors.length],
+  })));
+  if (reducedMotion()) return null;
+  return (
+    <div aria-hidden="true" data-share-hide="1" style={{position:"absolute",inset:0,overflow:"hidden",pointerEvents:"none"}}>
+      {bits.map((b, i) => (
+        <span key={i} className="confetti" style={{left:`${b.left}%`,width:b.size,height:b.size*.45,background:b.color,
+          animationDelay:`${b.delay}s`,animationDuration:`${b.dur}s`,"--rot":`${b.rot}deg`,"--drift":`${b.drift}px`}} />
+      ))}
+    </div>
+  );
+}
+
 // ── CSS ───────────────────────────────────────────────────────────────────────
 const CSS = `
   @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800;900&family=Oswald:wght@400;500;600;700&display=swap');
@@ -244,6 +354,33 @@ const CSS = `
   @keyframes trophySpin{ 0%{transform:rotateY(0)} 100%{transform:rotateY(360deg)} }
   @keyframes spin      { to{transform:rotate(360deg)} }
   @keyframes modalIn   { from{opacity:0;transform:scale(.92)} to{opacity:1;transform:scale(1)} }
+  @keyframes shimmer   { 0%{background-position:-200% 0} 100%{background-position:200% 0} }
+  @keyframes tickerMove{ from{transform:translateX(0)} to{transform:translateX(-50%)} }
+  @keyframes livePulse { 0%{box-shadow:0 0 0 0 #e8ff0099} 70%{box-shadow:0 0 0 9px #e8ff0000} 100%{box-shadow:0 0 0 0 #e8ff0000} }
+  @keyframes medalIn   { 0%{opacity:0;transform:translateY(-30px) scale(.4) rotate(-30deg)} 60%{opacity:1;transform:translateY(4px) scale(1.15) rotate(8deg)} 100%{opacity:1;transform:none} }
+  @keyframes medalSwing{ 0%,100%{transform:rotate(-6deg)} 50%{transform:rotate(6deg)} }
+  @keyframes barRise   { from{transform:scaleY(0)} to{transform:scaleY(1)} }
+  @keyframes barGrow   { from{transform:scaleX(0)} to{transform:scaleX(1)} }
+  @keyframes confettiFall { 0%{opacity:1;transform:translate(0,-20px) rotate(var(--rot))} 100%{opacity:0;transform:translate(var(--drift),340px) rotate(calc(var(--rot) + 540deg))} }
+  @keyframes sweep     { 0%{transform:translateX(-120%) skewX(-20deg)} 100%{transform:translateX(320%) skewX(-20deg)} }
+  .shimmer-text { background:linear-gradient(100deg,#e8ff00 0%,#e8ff00 40%,#ffffff 50%,#e8ff00 60%,#e8ff00 100%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shimmer 3.2s linear infinite; }
+  .sweep { position:relative;overflow:hidden; }
+  .sweep::after { content:"";position:absolute;top:0;bottom:0;left:0;width:30%;background:linear-gradient(90deg,transparent,#ffffff14,transparent);animation:sweep 4.5s ease-in-out 1s infinite;pointer-events:none; }
+  .live-dot { display:inline-block;width:8px;height:8px;border-radius:50%;background:#e8ff00;animation:livePulse 1.6s infinite; }
+  .ticker { display:flex;align-items:stretch;border:1px solid #e8ff0026;background:#e8ff0008;overflow:hidden;animation:fadeUp .4s ease both; }
+  .ticker-tag { flex-shrink:0;background:#e8ff00;color:#0a0a0f;font-family:'Oswald',sans-serif;font-weight:800;font-size:.6rem;letter-spacing:2px;padding:8px 10px;display:flex;align-items:center; }
+  .ticker-window { flex:1;overflow:hidden;position:relative;-webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent); }
+  .ticker-track { display:inline-flex;white-space:nowrap;animation:tickerMove linear infinite;padding:8px 0;font-family:'Oswald',sans-serif;font-size:.68rem;letter-spacing:2px;color:#ffffffcc; }
+  .ticker:hover .ticker-track { animation-play-state:paused; }
+  .medal { display:inline-block;animation:medalIn .9s cubic-bezier(.22,1,.36,1) both, medalSwing 3.5s ease-in-out 1s infinite;transform-origin:50% 0; }
+  .bar-rise { transform-origin:bottom;animation:barRise .8s cubic-bezier(.22,1,.36,1) both; }
+  .bar-grow { transform-origin:left;animation:barGrow .9s cubic-bezier(.22,1,.36,1) both; }
+  .confetti { position:absolute;top:0;border-radius:1px;opacity:0;animation-name:confettiFall;animation-timing-function:cubic-bezier(.25,.6,.5,1);animation-fill-mode:forwards; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important; }
+    .ticker-track { animation:none!important; }
+    .sweep::after { display:none; }
+  }
   .slot-spin  { animation: shake .1s infinite; }
   .slot-lock  { animation: lockDrop .3s ease; }
   .pitch-in   { animation: pitchIn .8s cubic-bezier(.22,1,.36,1) both; }
@@ -287,9 +424,9 @@ const CSS = `
 `;
 
 // ── Shared components ─────────────────────────────────────────────────────────
-const ALL_TABS = ["home","squad","report","table","fixtures","stats","predictor","halloffame","season"];
+const ALL_TABS = ["home","squad","report","table","fixtures","stats","history","predictor","halloffame","season"];
 const matchdayScreens = ["setup","spin","pitch"];
-const TAB_LABELS = {home:"Home",squad:"⚽ Matchday Squad",report:"Report",season:`${SEASON_2026.label} Review`,stats:"Squad Stats",table:"Table",fixtures:"Matches",halloffame:"🏆 Hall",predictor:"Predictor"};
+const TAB_LABELS = {home:"Home",squad:"⚽ Matchday Squad",report:"Report",season:"Season Reviews",stats:"Squad Stats",history:"📜 Club Records",table:"Table",fixtures:"Matches",halloffame:"🏆 Hall",predictor:"Predictor"};
 
 function Header({ screen, setScreen, isAdmin, onAdminClick }) {
   const activeTab = matchdayScreens.includes(screen) ? null : screen;
@@ -456,7 +593,7 @@ function FixtureShareCard({ fixture, label = "NEXT MATCH" }) {
         <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:"1.6rem",letterSpacing:.5,lineHeight:1.1,marginBottom:8}}>
           <span style={{color:"#e8ff00"}}>SECTION FC</span>
           <span style={{color:"#ffffff30",margin:"0 12px",fontWeight:300}}>vs</span>
-          <span style={{color:"#ff6644"}}>{opp === "VACANCY" ? "TBD" : opp}</span>
+          <span style={{color:"#ff6644"}}>{teamName(opp)}</span>
         </div>
         <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".8rem",color:"#ffffffcc",letterSpacing:2,marginTop:6}}>
           {fixture.date} · {fixture.time}
@@ -578,6 +715,8 @@ export default function App() {
   // Navigation
   const [screen, setScreen] = useState("home");
   const [viewSeason, setViewSeason] = useState(SEASON.id); // Results / Table season switch
+  const [reviewId,   setReviewId]   = useState(ARCHIVE[0].id); // which closed season's review is open
+  const [careerSort, setCareerSort] = useState("goals");      // Club Records player table
   const [loading, setLoading] = useState(true);
 
   // Squad / Matchday (admin only)
@@ -1164,7 +1303,8 @@ export default function App() {
     const ptsOffTop  = sfcRow ? LEAGUE_TABLE[0].pts - sfcRow.pts : 0;
 
     // Form comes from this season's results, so it always matches the table.
-    const run        = seasonRun(PAST_RESULTS);
+    // Until the first game it carries on from the end of last season.
+    const run        = seasonRun(PAST_RESULTS).length || !ARCHIVE[0] ? seasonRun(PAST_RESULTS) : seasonRun(ARCHIVE[0].results);
     const last5Form  = run.slice(-5);
     const formText   = getFormText(run.map(g => ({ sfcScore: g.gf, oppScore: g.ga })));
 
@@ -1175,6 +1315,27 @@ export default function App() {
 
     const lastSeason    = ARCHIVE[0];
     const lastSeasonRow = lastSeason && tableFor(lastSeason).find(t => isSFC(t.team));
+    const lastAccent    = lastSeason?.review?.verdictColor || "#44dd88";
+
+    // Before our first game the masthead previews the season instead.
+    const preSeason   = !sfcRow || sfcRow.pl === 0;
+    const neverMet    = t => !isSFC(t) && t !== VACANCY && headToHead(t).pl === 0;
+    const newFaces    = (SEASON.teams || []).filter(neverMet);
+    const nextOpp     = nextMatch ? (isSFC(nextMatch.home) ? nextMatch.away : nextMatch.home) : null;
+    const nextH2H     = nextOpp && nextOpp !== VACANCY ? headToHead(nextOpp) : null;
+    const resultFromLastSeason = lastResult && dayOf(lastResult.date) != null && dayOf(lastResult.date) < SEASON.startsAt / 86400000;
+    const allTime     = runTotals(ALL_GAMES());
+
+    const ticker = [
+      nextMatch && `NEXT: ${isSFC(nextMatch.home) ? "v" : "@"} ${teamName(nextOpp).toUpperCase()} · ${nextMatch.date.toUpperCase()} · ${nextMatch.time}`,
+      !preSeason && last5Form.length && (() => { const g = last5Form[last5Form.length - 1]; return `LATEST: ${g.gf}-${g.ga} ${g.home ? "v" : "@"} ${g.opp.toUpperCase()}`; })(),
+      !preSeason && sfcRow && `${ordinal(sfcRow.pos).toUpperCase()} IN ${SEASON.division.toUpperCase()} · ${sfcRow.pts} PTS`,
+      topScorers[0] && `TOP SCORER: ${topScorers[0].toUpperCase()} ${stats[topScorers[0]].goals}`,
+      preSeason && newFaces.length && `NEW IN THE DIVISION: ${newFaces.map(t => t.toUpperCase()).join(" · ")}`,
+      lastSeasonRow && `${lastSeason.label.toUpperCase()}: FINISHED ${ordinal(lastSeasonRow.pos).toUpperCase()}${lastSeason.review?.medal ? " " + lastSeason.review.medal : ""}`,
+      ...(lastSeason?.review?.headlines || []),
+      `ALL TIME: ${allTime.pl} LEAGUE GAMES · ${allTime.w} WINS · ${allTime.gf} GOALS`,
+    ].filter(Boolean);
 
     const resultColor = { W:'#44dd88', D:'#e8ff00', L:'#ff4444' };
     const card = { background:"#ffffff06", border:"1px solid #ffffff14", padding:"18px 20px" };
@@ -1186,6 +1347,8 @@ export default function App() {
         <Header {...sharedProps} />
         <main style={{padding:"16px 14px",maxWidth:640,margin:"0 auto",display:"flex",flexDirection:"column",gap:12}}>
 
+          <Ticker items={ticker} />
+
           {/* ── MASTHEAD ── */}
           <div style={{position:"relative",overflow:"hidden",border:"1px solid #e8ff0026",background:"#0a0a0f",animation:"fadeUp .4s ease both"}}>
             <div aria-hidden="true" style={{position:"absolute",inset:0,background:"url('/stadium.jpg') center 35% / cover no-repeat",opacity:.85}} />
@@ -1194,20 +1357,33 @@ export default function App() {
               <div style={{display:"flex",alignItems:"center",gap:14,marginBottom:24}}>
                 <img src="/crest-512.jpg" alt="Section FC crest" style={{width:62,height:62,objectFit:"contain",mixBlendMode:"lighten",flexShrink:0}} />
                 <div style={{minWidth:0}}>
+                  {preSeason && (
+                    <div style={{display:"inline-flex",alignItems:"center",gap:7,marginBottom:6,padding:"3px 9px",border:"1px solid #e8ff0055",background:"#e8ff000d"}}>
+                      <span className="live-dot" style={{width:6,height:6}} />
+                      <span className="shimmer-text" style={{fontFamily:"'Oswald',sans-serif",fontWeight:700,fontSize:".55rem",letterSpacing:3}}>NEW SEASON</span>
+                    </div>
+                  )}
                   <Kicker color="#e8ff00" style={{fontSize:".55rem",marginBottom:5}}>◆ {SEASON.label.toUpperCase()} · {SEASON.division.toUpperCase()}</Kicker>
                   <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:700,fontSize:"clamp(1.8rem,8.5vw,2.5rem)",letterSpacing:3,lineHeight:1}}>SECTION FC</div>
                   <div style={{fontFamily:"'Oswald',sans-serif",fontStyle:"italic",fontSize:".55rem",letterSpacing:2.5,color:"#ffffff80",marginTop:7}}>PLAY WITH YOUR HEART ON YOUR SLEEVE</div>
                 </div>
               </div>
               <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",borderTop:"1px solid #ffffff1c",paddingTop:13}}>
-                {[
+                {(preSeason ? [
+                  ["GAMEWEEKS", (SEASON.fixtures || []).length + SEASON.results.length],
+                  ["TEAMS",     (SEASON.teams || []).length],
+                  ["NEW FACES", newFaces.length],
+                  ["LAST TIME", lastSeasonRow ? `${ordinal(lastSeasonRow.pos).toUpperCase()}` : "—"],
+                ] : [
                   ["POSITION",  sfcRow ? `${levelWith.length ? "=" : ""}${ordinal(sfcRow.pos).toUpperCase()}` : "—"],
                   ["POINTS",    sfcRow ? sfcRow.pts : "—"],
                   ["PLAYED",    sfcRow ? sfcRow.pl  : 0],
                   ["GOAL DIFF", sfcRow ? gdText(sfcRow.gd) : "—"],
-                ].map(([k, v], i) => (
+                ]).map(([k, v], i) => (
                   <div key={k} style={{textAlign:"center",borderLeft:i ? "1px solid #ffffff12" : "none",padding:"0 4px"}}>
-                    <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:700,fontSize:"clamp(1.25rem,5.8vw,1.7rem)",lineHeight:1.05,color:i === 0 ? "#e8ff00" : "#fff"}}>{v}</div>
+                    <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:700,fontSize:"clamp(1.25rem,5.8vw,1.7rem)",lineHeight:1.05,color:i === 0 ? "#e8ff00" : "#fff"}}>
+                      <CountUp to={v} format={n => k === "GOAL DIFF" ? gdText(n) : n} />
+                    </div>
                     <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".5rem",letterSpacing:2,color:"#ffffff60",marginTop:5}}>{k}</div>
                   </div>
                 ))}
@@ -1226,7 +1402,7 @@ export default function App() {
                     <FixtureShareCard fixture={nextMatch} label={isMatchDay?"MATCHDAY":"NEXT MATCH"} />,
                     {
                       filename:"section-fc-next-match.png",
-                      caption:`Next up: SECTION FC ${isSFC(nextMatch.home)?"vs":"@"} ${isSFC(nextMatch.home)?nextMatch.away:nextMatch.home} — ${nextMatch.date} ${nextMatch.time}`,
+                      caption:`Next up: SECTION FC ${isSFC(nextMatch.home)?"vs":"@"} ${teamName(nextOpp)} — ${nextMatch.date} ${nextMatch.time}`,
                       urlPath:"/",
                     }
                   )}
@@ -1264,11 +1440,18 @@ export default function App() {
                 <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
                   <div style={{flex:1}}>
                     <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:700,fontSize:"clamp(1rem,3.5vw,1.3rem)",lineHeight:1.1}}>
-                      {isSFC(nextMatch.home) ? `vs ${nextMatch.away}` : `@ ${nextMatch.home}`}
+                      {isSFC(nextMatch.home) ? "vs" : "@"} {teamName(nextOpp)}
                     </div>
                     <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".7rem",color:"#ffffff60",marginTop:4,letterSpacing:.5}}>
                       {[nextMatch.date, nextMatch.time, nextMatch.pitch].filter(Boolean).join(" · ")}
                     </div>
+                    {nextH2H && (
+                      <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".58rem",letterSpacing:2,color:nextH2H.pl ? "#ffffff70" : "#60cfff",marginTop:6}}>
+                        {nextH2H.pl
+                          ? `HEAD TO HEAD · ${nextH2H.w}W ${nextH2H.d}D ${nextH2H.l}L · ${nextH2H.gf}–${nextH2H.ga}`
+                          : "✦ FIRST EVER MEETING"}
+                      </div>
+                    )}
                   </div>
                   <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:700,fontSize:".6rem",letterSpacing:2,padding:"4px 10px",border:`1px solid ${isSFC(nextMatch.home)?"#e8ff0066":"#ffffff33"}`,color:isSFC(nextMatch.home)?"#e8ff00":"#ffffffaa"}}>
                     {isSFC(nextMatch.home) ? "HOME" : "AWAY"}
@@ -1302,7 +1485,7 @@ export default function App() {
           {lastResult ? (
             <div ref={refHomeLastResult} style={card}>
               <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:14,gap:8}}>
-                <Kicker>◆ LAST RESULT</Kicker>
+                <Kicker>◆ LAST RESULT{resultFromLastSeason ? ` · ${lastSeason.label.toUpperCase()} FINALE` : ""}</Kicker>
                 <ShareButton
                   variant="icon"
                   onShare={() => shareCard.share(
@@ -1392,14 +1575,21 @@ export default function App() {
                   return (
                     <div key={row.team} style={{display:"grid",gridTemplateColumns:"30px 1fr 24px 36px 34px",alignItems:"center",padding:"7px 8px",background:us ? "#e8ff0010" : "transparent",borderLeft:`2px solid ${us ? "#e8ff00" : "transparent"}`,fontFamily:"'Oswald',sans-serif"}}>
                       <div style={{fontWeight:700,fontSize:".75rem",color:us ? "#e8ff00" : "#ffffff55"}}>{posLabel(row, LEAGUE_TABLE)}</div>
-                      <div style={{fontWeight:us ? 700 : 400,fontSize:us ? ".92rem" : ".86rem",color:us ? "#fff" : "#ffffffaa",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{row.team}</div>
+                      <div style={{fontWeight:us ? 700 : 400,fontSize:us ? ".92rem" : ".86rem",color:us ? "#fff" : "#ffffffaa",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
+                        {row.team}
+                        {neverMet(row.team) && <span style={{marginLeft:6,fontSize:".5rem",letterSpacing:1.5,padding:"1px 5px",border:"1px solid #60cfff55",color:"#60cfff",verticalAlign:"middle"}}>NEW</span>}
+                      </div>
                       <div style={{textAlign:"center",fontSize:".78rem",color:"#ffffff70"}}>{row.pl}</div>
                       <div style={{textAlign:"center",fontSize:".78rem",color:row.gd > 0 ? "#44dd88" : row.gd < 0 ? "#ff6644" : "#ffffff70"}}>{gdText(row.gd)}</div>
                       <div style={{textAlign:"right",fontWeight:700,fontSize:".88rem",color:us ? "#e8ff00" : "#fff"}}>{row.pts}</div>
                     </div>
                   );
                 })}
-                {sfcRow && (
+                {preSeason ? (
+                  <div style={{marginTop:9,padding:"0 8px",fontFamily:"'Oswald',sans-serif",fontSize:".58rem",letterSpacing:2,color:"#ffffff45",lineHeight:1.6}}>
+                    EVERYONE ON ZERO · {newFaces.length} TEAM{newFaces.length !== 1 ? "S" : ""} WE&apos;VE NEVER PLAYED
+                  </div>
+                ) : sfcRow && (
                   <div style={{marginTop:9,padding:"0 8px",fontFamily:"'Oswald',sans-serif",fontSize:".58rem",letterSpacing:2,color:"#ffffff45",lineHeight:1.6}}>
                     {ptsOffTop === 0 && !levelWith.length
                       ? "TOP OF THE TABLE"
@@ -1414,7 +1604,7 @@ export default function App() {
 
             {/* Form */}
             <div style={{marginTop:16,paddingTop:14,borderTop:"1px solid #ffffff0c",display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
-              <Kicker style={{letterSpacing:3}}>FORM</Kicker>
+              <Kicker style={{letterSpacing:3}}>FORM{preSeason && lastSeason ? ` · END OF ${lastSeason.label.toUpperCase()}` : ""}</Kicker>
               <div style={{display:"flex",gap:5}}>
                 {last5Form.map((g, i) => (
                   <div key={i} title={`${g.date} — ${g.home ? "v" : "@"} ${g.opp} ${g.gf}-${g.ga}`}
@@ -1519,12 +1709,15 @@ export default function App() {
 
           {/* ── LAST SEASON ── */}
           {lastSeason && lastSeasonRow && (
-            <button className="tap-card" onClick={() => setScreen("season")}
-                    style={{...card,textAlign:"left",width:"100%",cursor:"pointer",color:"#fff",fontFamily:"inherit",background:"radial-gradient(ellipse at 0% 0%, #44dd880f, transparent 70%)"}}>
+            <button className="tap-card" onClick={() => { setReviewId(lastSeason.id); setScreen("season"); }}
+                    style={{...card,textAlign:"left",width:"100%",cursor:"pointer",color:"#fff",fontFamily:"inherit",background:`radial-gradient(ellipse at 0% 0%, ${lastAccent}14, transparent 70%)`}}>
               <Kicker style={{marginBottom:8}}>◆ LAST SEASON · {lastSeason.label.toUpperCase()} · {lastSeason.division.toUpperCase()}</Kicker>
               <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,marginBottom:6}}>
                 <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:"clamp(1.05rem,4.4vw,1.35rem)",letterSpacing:-.3,lineHeight:1.1}}>{lastSeason.review.title}</div>
-                <div style={{flexShrink:0,fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:".62rem",letterSpacing:2,padding:"4px 10px",background:"#44dd8814",border:"1px solid #44dd8855",color:"#44dd88"}}>{lastSeason.review.verdict}</div>
+                <div style={{flexShrink:0,display:"flex",alignItems:"center",gap:6}}>
+                  {lastSeason.review.medal && <span className="medal" style={{fontSize:"1.4rem"}}>{lastSeason.review.medal}</span>}
+                  <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:".62rem",letterSpacing:2,padding:"4px 10px",background:`${lastAccent}14`,border:`1px solid ${lastAccent}55`,color:lastAccent}}>{lastSeason.review.verdict}</div>
+                </div>
               </div>
               <div style={{fontSize:".92rem",color:"#ffffff99",lineHeight:1.45,marginBottom:10}}>
                 {ordinal(lastSeasonRow.pos)}, {lastSeasonRow.pts} points. {lastSeason.review.standfirst}
@@ -1532,6 +1725,21 @@ export default function App() {
               <span style={{fontFamily:"'Oswald',sans-serif",fontSize:".6rem",letterSpacing:2,color:"#e8ff00"}}>READ THE {lastSeason.label.toUpperCase()} REVIEW →</span>
             </button>
           )}
+
+          {/* ── CLUB RECORDS ── */}
+          <button className="tap-card sweep" onClick={() => setScreen("history")}
+                  style={{...card,textAlign:"left",width:"100%",cursor:"pointer",color:"#fff",fontFamily:"inherit"}}>
+            <Kicker style={{marginBottom:10}}>◆ CLUB RECORDS · EVERY SEASON</Kicker>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:4,marginBottom:10}}>
+              {[["GAMES", allTime.pl],["WINS", allTime.w],["GOALS", allTime.gf],["SEASONS", HISTORY().filter(h => h.run.length).length]].map(([k, v]) => (
+                <div key={k}>
+                  <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:"1.3rem",lineHeight:1,color:"#e8ff00"}}><CountUp to={v} /></div>
+                  <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".5rem",letterSpacing:2,color:"#ffffff45",marginTop:3}}>{k}</div>
+                </div>
+              ))}
+            </div>
+            <span style={{fontFamily:"'Oswald',sans-serif",fontSize:".6rem",letterSpacing:2,color:"#e8ff00"}}>CAREER TOTALS, RECORDS &amp; HEAD TO HEADS →</span>
+          </button>
 
           {/* ── CLUB FOOTER ── */}
           <div style={{marginTop:12,padding:"20px 16px 24px",borderTop:"1px solid #ffffff0c",display:"flex",flexDirection:"column",alignItems:"center",gap:10,textAlign:"center"}}>
@@ -1877,7 +2085,7 @@ export default function App() {
           </div>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,marginTop:16,flexWrap:"wrap"}}>
             {!live && view.review
-              ? <button className="link-btn" onClick={() => setScreen("season")} style={{color:"#e8ff00"}}>READ THE {view.label.toUpperCase()} REVIEW →</button>
+              ? <button className="link-btn" onClick={() => { setReviewId(view.id); setScreen("season"); }} style={{color:"#e8ff00"}}>READ THE {view.label.toUpperCase()} REVIEW →</button>
               : <span />}
             <ShareButton
               label="SHARE TABLE"
@@ -1949,9 +2157,9 @@ export default function App() {
                       <div key={mi} style={{display:"flex",alignItems:"center",background:sfcGame?"#e8ff0008":"#ffffff05",border:`1px solid ${sfcGame?"#e8ff0030":"#ffffff0e"}`,padding:"10px 12px",marginBottom:5}}>
                         <div style={{width:56,fontFamily:"'Oswald',sans-serif",fontSize:".7rem",fontWeight:600,color:sfcGame?"#e8ff00":"#ffffff44",letterSpacing:1,flexShrink:0}}>{m.time}</div>
                         <div style={{flex:1,display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}>
-                          <div style={{flex:1,textAlign:"right",fontFamily:"'Oswald',sans-serif",fontWeight:isSFC(m.home)?700:500,fontSize:".9rem",color:isSFC(m.home)?"#e8ff00":"#ffffffbb"}}>{m.home==="VACANCY"?"TBD":m.home}</div>
+                          <div style={{flex:1,textAlign:"right",fontFamily:"'Oswald',sans-serif",fontWeight:isSFC(m.home)?700:500,fontSize:".9rem",color:isSFC(m.home)?"#e8ff00":"#ffffffbb"}}>{teamName(m.home)}</div>
                           <div style={{padding:"3px 8px",background:"#ffffff10",fontFamily:"'Oswald',sans-serif",fontWeight:700,fontSize:".68rem",color:"#ffffff44",flexShrink:0}}>VS</div>
-                          <div style={{flex:1,fontFamily:"'Oswald',sans-serif",fontWeight:isSFC(m.away)?700:500,fontSize:".9rem",color:isSFC(m.away)?"#e8ff00":"#ffffffbb"}}>{m.away==="VACANCY"?"TBD":m.away}</div>
+                          <div style={{flex:1,fontFamily:"'Oswald',sans-serif",fontWeight:isSFC(m.away)?700:500,fontSize:".9rem",color:isSFC(m.away)?"#e8ff00":"#ffffffbb"}}>{teamName(m.away)}</div>
                         </div>
                         <div style={{width:52,textAlign:"right",fontFamily:"'Oswald',sans-serif",fontSize:".58rem",color:"#ffffff25",flexShrink:0,marginRight:6}}>{m.pitch}</div>
                         {sfcGame && (
@@ -2033,7 +2241,7 @@ export default function App() {
           )}
 
           {!live && view.review && (
-            <button className="link-btn" onClick={() => setScreen("season")} style={{color:"#e8ff00",marginTop:6}}>READ THE {view.label.toUpperCase()} REVIEW →</button>
+            <button className="link-btn" onClick={() => { setReviewId(view.id); setScreen("season"); }} style={{color:"#e8ff00",marginTop:6}}>READ THE {view.label.toUpperCase()} REVIEW →</button>
           )}
 
         </main>
@@ -2047,14 +2255,20 @@ export default function App() {
   // END OF SEASON SCREEN
   // ══════════════════════════════════════════════════════════════════════════
   if (screen === "season") {
-    // The closed 2026 season, read entirely from src/seasons/2026.js.
-    const SEASON_REVIEW = SEASON_2026.review;
-    const run      = seasonRun(SEASON_2026.results);
-    const sfcRow   = SEASON_2026.table.find(t => t.team === "SECTION FC");
-    const below    = SEASON_2026.table.find(t => t.pos === sfcRow.pos + 1);
+    // A closed season, read entirely from its file in src/seasons/.
+    const reviewed  = ARCHIVE.filter(a => a.review);
+    const S         = reviewed.find(a => a.id === reviewId) || reviewed[0];
+    const SEASON_REVIEW = S.review;
+    const table    = tableFor(S);
+    const run      = seasonRun(S.results);
+    const sfcRow   = table.find(t => isSFC(t.team));
+    const below    = table.find(t => t.pos === sfcRow.pos + 1);
+    const above    = table.find(t => t.pos === sfcRow.pos - 1);
     const finale   = run[run.length - 1];
+    const accent   = SEASON_REVIEW.verdictColor || "#44dd88";
+    const split    = { kicker:"◆ TWO SEASONS IN ONE", title:"THE TURNAROUND", before:"FIRST", after:"THEN", ...SEASON_REVIEW.split };
 
-    // The season splits in two at the night it turned — the 3-2 over Karachi.
+    // The season splits in two at the night it turned.
     const turnIdx  = run.findIndex(g => g.date === SEASON_REVIEW.turnDate);
     const splitAt  = turnIdx > 0 ? turnIdx : Math.floor(run.length / 2);
     const before   = runTotals(run.slice(0, splitAt));
@@ -2064,8 +2278,13 @@ export default function App() {
     let unbeaten = 0;
     for (let i = run.length - 1; i >= 0 && run[i].res !== "L"; i--) unbeaten++;
 
+    // Points banked game by game, for the climb chart.
+    let banked = 0;
+    const climb = run.map(g => (banked += g.res === "W" ? 3 : g.res === "D" ? 1 : 0));
+    const maxPts = Math.max(3, ...climb);
+
     // Season leaders come from the final totals frozen at the end of the season.
-    const final = SEASON_2026.stats;
+    const final = S.stats;
     const topBy = key => {
       const ranked = Object.keys(final).filter(p => (final[p][key] || 0) > 0)
         .sort((a, b) => (final[b][key] || 0) - (final[a][key] || 0));
@@ -2081,8 +2300,11 @@ export default function App() {
         <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".55rem",letterSpacing:3,color:accent,marginBottom:2}}>{label}</div>
         <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".58rem",letterSpacing:1,color:"#ffffff35",marginBottom:10}}>{sub}</div>
         <div style={{display:"flex",alignItems:"baseline",gap:6,marginBottom:6}}>
-          <span style={{fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:"2.1rem",lineHeight:1,color:accent}}>{t.pts}</span>
+          <span style={{fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:"2.1rem",lineHeight:1,color:accent}}><CountUp to={t.pts} /></span>
           <span style={{fontFamily:"'Oswald',sans-serif",fontSize:".6rem",letterSpacing:2,color:"#ffffff45"}}>PTS FROM {t.pl * 3}</span>
+        </div>
+        <div style={{height:4,background:"#ffffff0c",marginBottom:8}}>
+          <div className="bar-grow" style={{height:"100%",width:`${t.pl ? (t.pts / (t.pl * 3)) * 100 : 0}%`,background:accent}} />
         </div>
         <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".72rem",letterSpacing:1,color:"#ffffffaa"}}>{t.w}W {t.d}D {t.l}L</div>
         <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".72rem",letterSpacing:1,color:"#ffffff55"}}>{t.gf}–{t.ga} goals</div>
@@ -2115,12 +2337,24 @@ export default function App() {
         <Header {...sharedProps} />
         <main style={{padding:"22px 14px 60px",maxWidth:680,margin:"0 auto"}}>
 
+          {reviewed.length > 1 && (
+            <div style={{display:"flex",justifyContent:"center",marginBottom:14}}>
+              <div className="seg">
+                {reviewed.map(a => (
+                  <button key={a.id} className={a.id === S.id ? "on" : ""} onClick={() => setReviewId(a.id)}>{a.label}</button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* ── HERO ── */}
-          <div ref={refSeason} style={{background:"radial-gradient(ellipse at 50% 0%, #e8ff0018, transparent 70%)",border:"1px solid #e8ff0033",padding:"26px 20px 22px",textAlign:"center",marginBottom:14}}>
-            <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".58rem",letterSpacing:5,color:"#e8ff00",marginBottom:6}}>◆ END OF SEASON {SEASON_REVIEW.season} · {SEASON_REVIEW.division.toUpperCase()}</div>
+          <div key={S.id} ref={refSeason} className="sweep" style={{position:"relative",background:`radial-gradient(ellipse at 50% 0%, ${accent}22, transparent 70%)`,border:`1px solid ${accent}44`,padding:"26px 20px 22px",textAlign:"center",marginBottom:14}}>
+            {SEASON_REVIEW.medal && <Confetti colors={["#e8ff00", accent, "#ffffff", accent]} />}
+            {SEASON_REVIEW.medal && <div className="medal" style={{fontSize:"3.2rem",lineHeight:1,marginBottom:8}}>{SEASON_REVIEW.medal}</div>}
+            <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".58rem",letterSpacing:5,color:"#e8ff00",marginBottom:6}}>◆ END OF SEASON {SEASON_REVIEW.season.toUpperCase()} · {SEASON_REVIEW.division.toUpperCase()}</div>
             <h1 style={{fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:"clamp(1.5rem,6vw,2.6rem)",letterSpacing:-1,lineHeight:1,marginBottom:12}}>{SEASON_REVIEW.title}</h1>
-            <div style={{display:"inline-block",padding:"6px 18px",background:"#22aa4418",border:"1px solid #22aa4455",marginBottom:14}}>
-              <span style={{fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:"clamp(1.6rem,7vw,2.6rem)",letterSpacing:2,color:"#44dd88",lineHeight:1}}>{SEASON_REVIEW.verdict}</span>
+            <div style={{display:"inline-block",padding:"6px 18px",background:`${accent}18`,border:`1px solid ${accent}66`,marginBottom:14}}>
+              <span style={{fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:"clamp(1.6rem,7vw,2.6rem)",letterSpacing:2,color:accent,lineHeight:1}}>{SEASON_REVIEW.verdict}</span>
             </div>
             <div style={{fontSize:".95rem",color:"#ffffffaa",lineHeight:1.45,maxWidth:440,margin:"0 auto 18px"}}>{SEASON_REVIEW.standfirst}</div>
 
@@ -2132,14 +2366,17 @@ export default function App() {
                 ["GOALS",    `${sfcRow.gf}–${sfcRow.ga}`],
               ].map(([k, v]) => (
                 <div key={k} style={{flex:"1 1 80px",padding:"0 6px"}}>
-                  <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:"clamp(1.1rem,4.5vw,1.6rem)",color:"#e8ff00",lineHeight:1.1}}>{v}</div>
+                  <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:"clamp(1.1rem,4.5vw,1.6rem)",color:"#e8ff00",lineHeight:1.1}}><CountUp to={v} /></div>
                   <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".52rem",letterSpacing:2,color:"#ffffff40",marginTop:3}}>{k}</div>
                 </div>
               ))}
             </div>
             {below && (
               <div style={{marginTop:14,fontFamily:"'Oswald',sans-serif",fontSize:".66rem",letterSpacing:2,color:"#44dd88"}}>
-                ↑ {sfcRow.pts - below.pts} PT{sfcRow.pts - below.pts !== 1 ? "S" : ""} ABOVE {below.team.toUpperCase()}
+                {sfcRow.pts === below.pts
+                  ? `↑ AHEAD OF ${below.team.toUpperCase()}`
+                  : `↑ ${sfcRow.pts - below.pts} PT${sfcRow.pts - below.pts !== 1 ? "S" : ""} ABOVE ${below.team.toUpperCase()}`}
+                {above && sfcRow.pos <= 3 && <span style={{color:"#ffffff55"}}> · {above.pts - sfcRow.pts} OFF {ordinal(above.pos).toUpperCase()}</span>}
               </div>
             )}
           </div>
@@ -2149,16 +2386,16 @@ export default function App() {
               label="SHARE SEASON"
               getNode={() => refSeason.current}
               caption={`SECTION FC — ${SEASON_REVIEW.season} season: ${ordinal(sfcRow.pos)} in ${SEASON_REVIEW.division}, ${sfcRow.pts} points. ${SEASON_REVIEW.verdict}.`}
-              filename="section-fc-season-2026.png"
+              filename={`section-fc-season-${S.id}.png`}
               urlPath="/"
             />
           </div>
 
-          {/* ── TWO SEASONS IN ONE ── */}
-          <SectionHead kicker="◆ TWO SEASONS IN ONE" title="THE TURNAROUND" />
+          {/* ── TWO HALVES ── */}
+          <SectionHead kicker={split.kicker} title={split.title} />
           <div style={{display:"flex",gap:10,flexWrap:"wrap",marginBottom:12}}>
-            <Split label="FIRST" sub={`${before.pl} GAMES`} t={before} accent="#ff5555" />
-            <Split label="THEN"  sub={`LAST ${after.pl} GAMES`} t={after} accent="#44dd88" />
+            <Split label={split.before} sub={`${before.pl} GAMES`} t={before} accent="#ff5555" />
+            <Split label={split.after}  sub={`LAST ${after.pl} GAMES`} t={after} accent="#44dd88" />
           </div>
           {unbeaten >= 2 && (
             <div style={{background:"#44dd8810",border:"1px solid #44dd8833",padding:"11px 14px",marginBottom:26,fontFamily:"'Oswald',sans-serif",fontSize:".72rem",letterSpacing:2,color:"#44dd88"}}>
@@ -2168,13 +2405,24 @@ export default function App() {
 
           {/* ── THE WHOLE RUN ── */}
           <SectionHead kicker="◆ EVERY GAME" title="THE RUN" />
-          <div style={{display:"flex",flexWrap:"wrap",gap:4,marginBottom:10}}>
-            {run.map((g, i) => (
-              <div key={i} title={`${g.date} — ${g.home ? "v" : "@"} ${g.opp} ${g.gf}-${g.ga}`}
-                   style={{width:30,height:30,background:`${resColor[g.res]}22`,border:`1px solid ${resColor[g.res]}`,display:"flex",alignItems:"center",justifyContent:"center",fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:".7rem",color:resColor[g.res]}}>
-                {g.res}
-              </div>
-            ))}
+          <div style={{background:"#ffffff04",border:"1px solid #ffffff0e",padding:"12px 12px 8px",marginBottom:10}}>
+            <div style={{display:"flex",alignItems:"flex-end",gap:3,height:96}}>
+              {run.map((g, i) => (
+                <div key={i} title={`${g.date} — ${g.home ? "v" : "@"} ${g.opp} ${g.gf}-${g.ga} · ${climb[i]} pts`}
+                     style={{flex:1,minWidth:0,height:"100%",display:"flex",flexDirection:"column",justifyContent:"flex-end",alignItems:"center",gap:3}}>
+                  <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".5rem",color:"#ffffff55"}}>{climb[i]}</div>
+                  <div className="bar-rise" style={{width:"100%",maxWidth:22,height:`${Math.max(3, (climb[i] / maxPts) * 78)}%`,background:`linear-gradient(180deg, ${resColor[g.res]}, ${resColor[g.res]}33)`,animationDelay:`${i * .05}s`}} />
+                </div>
+              ))}
+            </div>
+            <div style={{display:"flex",gap:3,marginTop:5}}>
+              {run.map((g, i) => (
+                <div key={i} style={{flex:1,minWidth:0,display:"flex",justifyContent:"center"}}>
+                  <div style={{width:"100%",maxWidth:22,aspectRatio:"1",background:`${resColor[g.res]}22`,border:`1px solid ${resColor[g.res]}`,display:"flex",alignItems:"center",justifyContent:"center",fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:".6rem",color:resColor[g.res]}}>{g.res}</div>
+                </div>
+              ))}
+            </div>
+            <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".5rem",letterSpacing:2,color:"#ffffff35",marginTop:7}}>POINTS BANKED, GAME BY GAME</div>
           </div>
           {finale && (
             <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".62rem",letterSpacing:2,color:"#ffffff35",marginBottom:26}}>
@@ -2198,9 +2446,9 @@ export default function App() {
             <AwardRow icon="🛡️" label="APPEARANCES"  statKey="apps"        suffix="apps" />
             <AwardRow icon="🧤"  label="CLEAN SHEETS" statKey="cleanSheets" suffix="cs"   />
             <AwardRow icon="🌟"  label="MOTM"         statKey="motm"        suffix="motm" />
-            <button className="link-btn" onClick={() => { setStatsTab(SEASON_2026.id); setScreen("stats"); }}
+            <button className="link-btn" onClick={() => { setStatsTab(S.id); setScreen("stats"); }}
                     style={{fontSize:".54rem",letterSpacing:1.5,color:"#ffffff40",paddingTop:10,textAlign:"left"}}>
-              FINAL SEASON TOTALS · SEE THE FULL {SEASON_2026.label.toUpperCase()} TABLE →
+              FINAL SEASON TOTALS · SEE THE FULL {S.label.toUpperCase()} TABLE →
             </button>
           </div>
 
@@ -2215,6 +2463,13 @@ export default function App() {
                     <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:700,fontSize:"1rem",letterSpacing:.5}}>{p.name}</div>
                     <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".58rem",letterSpacing:2,color:"#e8ff00"}}>{p.tag.toUpperCase()}</div>
                   </div>
+                  {final[p.name] && (
+                    <div style={{display:"flex",gap:8,flexShrink:0,fontFamily:"'Oswald',sans-serif",fontSize:".6rem",letterSpacing:1,color:"#ffffff55",textAlign:"center"}}>
+                      {[["APPS","apps"],["G","goals"],["A","assists"]].map(([l,k]) => (
+                        <div key={k}><div style={{fontWeight:800,fontSize:".9rem",color:"#fff"}}>{final[p.name][k]}</div>{l}</div>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <div style={{fontSize:".95rem",lineHeight:1.55,color:"#ffffffaa"}}>{p.text}</div>
               </div>
@@ -2242,8 +2497,238 @@ export default function App() {
               {SEASON_REVIEW.signoff}
             </div>
             <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".58rem",letterSpacing:4,color:"#ffffff28",marginTop:12}}>
-              SECTION FC · {SEASON_REVIEW.season} · SEE YOU NEXT SEASON
+              SECTION FC · {SEASON_REVIEW.season.toUpperCase()} · SEE YOU NEXT SEASON
             </div>
+            <button className="link-btn" onClick={() => setScreen("history")} style={{marginTop:16,color:"#e8ff00"}}>EVERY SEASON SIDE BY SIDE · CLUB RECORDS →</button>
+          </div>
+
+        </main>
+        {showPinModal && <AdminModal isAdmin={isAdmin} onClose={() => setShowPinModal(false)} onLogin={() => setIsAdmin(true)} onLogout={() => setIsAdmin(false)} />}
+        {shareCard.portal}
+      </div>
+    );
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // CLUB RECORDS SCREEN — every season, side by side
+  // ══════════════════════════════════════════════════════════════════════════
+  if (screen === "history") {
+    const hist    = HISTORY();                       // oldest first
+    const games   = hist.flatMap(h => h.run);
+    const all     = runTotals(games);
+    const seasonsPlayed = hist.filter(h => h.run.length);
+    const medal   = pos => pos === 1 ? "🥇" : pos === 2 ? "🥈" : pos === 3 ? "🥉" : null;
+    const short   = s => /^\d/.test(s.label) ? s.label : s.label.slice(0, 3).toUpperCase();
+    const scoreOf = g => `${g.home ? "v" : "@"} ${g.opp} ${g.gf}-${g.ga}`;
+    const when    = g => `${g.date.replace(/^\w+,?\s+/, "")} · ${g.season.label}`;
+
+    const winRun  = longestRun(games, g => g.res === "W");
+    const unbRun  = longestRun(games, g => g.res !== "L");
+    const scoreRun = longestRun(games, g => g.gf > 0);
+    const biggestWin = [...games].filter(g => g.res === "W").sort((a, b) => (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf)[0];
+    const mostGoals  = [...games].sort((a, b) => b.gf - a.gf || (b.gf - b.ga) - (a.gf - a.ga))[0];
+    const goalfest   = [...games].sort((a, b) => (b.gf + b.ga) - (a.gf + a.ga) || b.gf - a.gf)[0];
+
+    const careers = careerTotals(stats);
+    const careerList = Object.values(careers)
+      .sort((a, b) => b[careerSort] - a[careerSort] || b.goals - a.goals || b.apps - a.apps || a.name.localeCompare(b.name));
+    const seasonBest = key => {
+      let best = null;
+      Object.values(careers).forEach(p => p.seasons.forEach(x => {
+        if ((x[key] || 0) > (best?.value || 0)) best = { name: p.name, value: x[key], season: x.season };
+      }));
+      return best;
+    };
+
+    // Everyone we've played, current division first.
+    const opps = [...new Set([...(SEASON.teams || []).filter(t => !isSFC(t)), ...games.map(g => g.opp)])];
+    const inDivision = t => (SEASON.teams || []).some(x => teamKey(x) === teamKey(t));
+    const h2hRows = opps.map(t => ({ team: t, ...headToHead(t), now: inDivision(t) }))
+      .sort((a, b) => (b.now - a.now) || b.pl - a.pl || a.team.localeCompare(b.team));
+
+    const card = { background:"#ffffff05", border:"1px solid #ffffff12", padding:"14px 14px" };
+    const maxPpg = Math.max(2, ...seasonsPlayed.map(h => h.row ? h.row.pts / Math.max(1, h.row.pl) : 0));
+
+    const Record = ({ icon, label, value, sub }) => value ? (
+      <div style={{display:"flex",alignItems:"center",gap:12,padding:"10px 0",borderBottom:"1px solid #ffffff0a"}}>
+        <span style={{fontSize:"1.15rem",width:26,textAlign:"center",flexShrink:0}}>{icon}</span>
+        <div style={{flex:1,minWidth:0}}>
+          <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".55rem",letterSpacing:2.5,color:"#ffffff45"}}>{label}</div>
+          <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:700,fontSize:".95rem",lineHeight:1.25}}>{value}</div>
+          {sub && <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".6rem",letterSpacing:1,color:"#ffffff50",marginTop:1}}>{sub}</div>}
+        </div>
+      </div>
+    ) : null;
+
+    return (
+      <div style={{minHeight:"100vh",background:"#060608",color:"#fff",fontFamily:"'Barlow Condensed',sans-serif"}}>
+        <style>{CSS}</style>
+        <Header {...sharedProps} />
+        <main style={{padding:"22px 14px 60px",maxWidth:720,margin:"0 auto"}}>
+
+          {/* ── HERO ── */}
+          <div className="sweep" style={{textAlign:"center",border:"1px solid #e8ff0033",background:"radial-gradient(ellipse at 50% 0%, #e8ff0016, transparent 70%)",padding:"24px 16px 18px",marginBottom:22}}>
+            <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".58rem",letterSpacing:5,color:"#e8ff00",marginBottom:6}}>◆ SECTION FC · EVERY LEAGUE GAME</div>
+            <h1 className="shimmer-text" style={{fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:"clamp(1.9rem,7vw,3rem)",letterSpacing:-1,lineHeight:1,marginBottom:16}}>CLUB RECORDS</h1>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",borderTop:"1px solid #ffffff12",paddingTop:14}}>
+              {[["SEASONS", seasonsPlayed.length],["GAMES", all.pl],["WINS", all.w],["GOALS", all.gf]].map(([k, v], i) => (
+                <div key={k} style={{borderLeft:i ? "1px solid #ffffff10" : "none"}}>
+                  <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:"clamp(1.3rem,6vw,2rem)",color:"#e8ff00",lineHeight:1}}><CountUp to={v} duration={1300} /></div>
+                  <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".5rem",letterSpacing:2,color:"#ffffff45",marginTop:4}}>{k}</div>
+                </div>
+              ))}
+            </div>
+            <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".62rem",letterSpacing:2,color:"#ffffff70",marginTop:12}}>
+              {all.w}W {all.d}D {all.l}L · {all.gf}–{all.ga} · {all.pts} PTS · {(all.pts / Math.max(1, all.pl)).toFixed(2)} PER GAME
+            </div>
+          </div>
+
+          {/* ── SEASON BY SEASON ── */}
+          <SectionHead kicker="◆ THE CLIMB" title="SEASON BY SEASON" />
+          <div style={{...card,marginBottom:10}}>
+            <div style={{display:"flex",alignItems:"flex-end",gap:14,height:130,padding:"0 6px"}}>
+              {hist.map((h, i) => {
+                const ppg = h.row && h.row.pl ? h.row.pts / h.row.pl : 0;
+                const live = h.season === SEASON;
+                return (
+                  <div key={h.season.id} style={{flex:1,height:"100%",display:"flex",flexDirection:"column",justifyContent:"flex-end",alignItems:"center",gap:4}}>
+                    <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:".85rem",color:live ? "#e8ff00" : "#fff"}}>{h.row?.pl ? ppg.toFixed(2) : "—"}</div>
+                    <div className="bar-rise" style={{width:"100%",maxWidth:64,height:`${Math.max(4, (ppg / maxPpg) * 80)}%`,background:live ? "repeating-linear-gradient(45deg,#e8ff0055 0 6px,#e8ff0022 6px 12px)" : "linear-gradient(180deg,#e8ff00,#e8ff0033)",border:live ? "1px dashed #e8ff0088" : "none",animationDelay:`${i * .15}s`}} />
+                  </div>
+                );
+              })}
+            </div>
+            <div style={{display:"flex",gap:14,padding:"6px 6px 0"}}>
+              {hist.map(h => (
+                <div key={h.season.id} style={{flex:1,textAlign:"center",fontFamily:"'Oswald',sans-serif",fontSize:".55rem",letterSpacing:1.5,color:"#ffffff60"}}>{h.season.label.toUpperCase()}</div>
+              ))}
+            </div>
+            <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".5rem",letterSpacing:2,color:"#ffffff35",marginTop:10,textAlign:"center"}}>POINTS PER GAME</div>
+          </div>
+          <div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:26}}>
+            {[...hist].reverse().map((h, i) => {
+              const S = h.season, row = h.row, live = S === SEASON;
+              const data = live ? stats : S.stats || {};
+              const top = Object.keys(data).filter(n => (data[n]?.goals || 0) > 0).sort((a, b) => data[b].goals - data[a].goals)[0];
+              return (
+                <div key={S.id} style={{...card,display:"flex",alignItems:"center",gap:12,animation:"fadeUp .4s ease both",animationDelay:`${i * .07}s`,borderColor:live ? "#e8ff0044" : "#ffffff12"}}>
+                  <div style={{width:54,textAlign:"center",flexShrink:0}}>
+                    <div style={{fontSize:medal(row?.pos) && !live ? "1.7rem" : "1.2rem",lineHeight:1}}>{live ? <span className="live-dot" /> : (medal(row?.pos) || "⚽")}</div>
+                    <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:"1rem",color:"#e8ff00",marginTop:4}}>{row?.pl ? ordinal(row.pos).toUpperCase() : "—"}</div>
+                  </div>
+                  <div style={{flex:1,minWidth:0}}>
+                    <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".55rem",letterSpacing:2.5,color:live ? "#e8ff00" : "#ffffff50"}}>{live ? "◆ NOW · " : ""}{S.label.toUpperCase()} · {S.division.toUpperCase()}</div>
+                    <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:700,fontSize:"1.05rem",lineHeight:1.2}}>
+                      {S.review ? S.review.title : live ? (row?.pl ? "IN PROGRESS" : "UNDERWAY TONIGHT") : S.label}
+                    </div>
+                    <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".65rem",letterSpacing:1,color:"#ffffff70",marginTop:2}}>
+                      {row ? `${row.pts} pts · ${row.w}W ${row.d}D ${row.l}L · ${row.gf}–${row.ga}` : "No games yet"}
+                      {top && ` · ⚽ ${top} ${data[top].goals}`}
+                    </div>
+                  </div>
+                  {S.review && (
+                    <button className="link-btn" onClick={() => { setReviewId(S.id); setScreen("season"); }} style={{color:"#e8ff00",flexShrink:0}}>REVIEW →</button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* ── RECORDS ── */}
+          <SectionHead kicker="◆ THE BEST OF US" title="CLUB RECORDS" />
+          <div style={{...card,padding:"4px 14px 6px",marginBottom:26}}>
+            <Record icon="💥" label="BIGGEST WIN"        value={biggestWin && scoreOf(biggestWin)} sub={biggestWin && when(biggestWin)} />
+            <Record icon="⚽" label="MOST GOALS IN A GAME" value={mostGoals && scoreOf(mostGoals)} sub={mostGoals && when(mostGoals)} />
+            <Record icon="🎆" label="GOAL-FEST"          value={goalfest && `${scoreOf(goalfest)} · ${goalfest.gf + goalfest.ga} goals`} sub={goalfest && when(goalfest)} />
+            <Record icon="🔥" label="LONGEST WINNING RUN" value={winRun.n > 1 && `${winRun.n} games`} sub={winRun.n > 1 && `${winRun.from.date.replace(/^\w+,?\s+/, "")} – ${winRun.to.date.replace(/^\w+,?\s+/, "")}`} />
+            <Record icon="🛡️" label="LONGEST UNBEATEN RUN" value={unbRun.n > 1 && `${unbRun.n} games`} sub={unbRun.n > 1 && `${unbRun.from.date.replace(/^\w+,?\s+/, "")} – ${unbRun.to.date.replace(/^\w+,?\s+/, "")}`} />
+            <Record icon="🎯" label="SCORED IN"          value={scoreRun.n > 1 && `${scoreRun.n} games running`} sub={scoreRun.n > 1 && `${scoreRun.from.date.replace(/^\w+,?\s+/, "")} – ${scoreRun.to.date.replace(/^\w+,?\s+/, "")}`} />
+            {[["👟","MOST GOALS IN A SEASON","goals","goals"],["👑","MOST ASSISTS IN A SEASON","assists","assists"],["🌟","MOST MOTM IN A SEASON","motm","awards"]].map(([icon, label, key, unit]) => {
+              const b = seasonBest(key);
+              return <Record key={key} icon={icon} label={label} value={b && `${b.name} · ${b.value} ${unit}`} sub={b && b.season.label} />;
+            })}
+          </div>
+
+          {/* ── CAREER TOTALS ── */}
+          <SectionHead kicker="◆ ACROSS EVERY SEASON" title="CAREER TOTALS" />
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap",marginBottom:10}}>
+            <div className="seg">
+              {[["goals","Goals"],["assists","Assists"],["apps","Apps"],["motm","MOTM"]].map(([k, l]) => (
+                <button key={k} className={careerSort === k ? "on" : ""} onClick={() => setCareerSort(k)}>{l}</button>
+              ))}
+            </div>
+            <ShareButton
+              label="SHARE"
+              onShare={() => shareCard.share(
+                <LeaderboardShareCard title={`CAREER ${STAT_LABELS[careerSort].toUpperCase()} · ALL SEASONS`} subtitle="Section FC · league games" rows={careerList.filter(p => p[careerSort] > 0).map(p => ({ name: p.name, [careerSort]: p[careerSort] }))} valueKey={careerSort} valueSuffix="" />,
+                { filename:`section-fc-career-${careerSort}.png`, caption:`Section FC — career ${STAT_LABELS[careerSort].toLowerCase()} across every season`, urlPath:"/" }
+              )}
+            />
+          </div>
+          <div style={{display:"flex",flexDirection:"column",gap:4,marginBottom:8}}>
+            {careerList.filter(p => p[careerSort] > 0).map((p, i) => {
+              const lead = careerList[0][careerSort] || 1;
+              return (
+                <div key={p.name} style={{...card,padding:"10px 12px",animation:"fadeUp .35s ease both",animationDelay:`${Math.min(i, 12) * .03}s`}}>
+                  <div style={{display:"flex",alignItems:"center",gap:10}}>
+                    <div style={{width:18,fontFamily:"'Oswald',sans-serif",fontWeight:700,fontSize:".75rem",color:i < 3 ? "#e8ff00" : "#ffffff45"}}>{i + 1}</div>
+                    <Avatar name={p.name} size={32} border={i === 0 ? "#e8ff0088" : "#ffffff22"} />
+                    <div style={{flex:1,minWidth:0}}>
+                      <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:700,fontSize:".9rem"}}>{p.name}</div>
+                      <div style={{display:"flex",gap:4,flexWrap:"wrap",marginTop:3}}>
+                        {p.seasons.map(x => (
+                          <span key={x.season.id} title={x.season.label} style={{fontFamily:"'Oswald',sans-serif",fontSize:".52rem",letterSpacing:1,padding:"1px 6px",border:`1px solid ${x.season === SEASON ? "#e8ff0055" : "#ffffff1c"}`,color:x.season === SEASON ? "#e8ff00" : "#ffffff80"}}>
+                            {short(x.season)} {x[careerSort] || 0}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <div style={{textAlign:"right",flexShrink:0}}>
+                      <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:"1.25rem",color:i === 0 ? "#e8ff00" : "#fff",lineHeight:1}}>{p[careerSort]}</div>
+                      <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".5rem",letterSpacing:1,color:"#ffffff40",marginTop:2}}>{p.apps} APPS · {p.goals}G {p.assists}A</div>
+                    </div>
+                  </div>
+                  <div style={{height:3,background:"#ffffff08",marginTop:8}}>
+                    <div className="bar-grow" style={{height:"100%",width:`${(p[careerSort] / lead) * 100}%`,background:i === 0 ? "#e8ff00" : "#e8ff0066",animationDelay:`${Math.min(i, 12) * .04}s`}} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".55rem",letterSpacing:1.5,color:"#ffffff40",lineHeight:1.7,marginBottom:26}}>
+            LEAGUE GAMES ONLY, FROM THE MATCH REPORTS. 2026 IS MISSING SOME SCORERS (56 OF 76 GOALS LOGGED).{" "}
+            <button className="link-btn" onClick={() => { setStatsTab("alltime"); setScreen("stats"); }} style={{fontSize:".55rem",color:"#e8ff00"}}>ALL TIME INCL. FRIENDLIES →</button>
+          </div>
+
+          {/* ── HEAD TO HEAD ── */}
+          <SectionHead kicker="◆ EVERY OPPONENT" title="HEAD TO HEAD" />
+          <div style={{display:"flex",flexDirection:"column",gap:4}}>
+            {h2hRows.map((r, i) => {
+              const verdictCol = !r.pl ? "#60cfff" : r.w > r.l ? "#44dd88" : r.w < r.l ? "#ff6644" : "#e8ff00";
+              return (
+                <div key={r.team} style={{...card,padding:"10px 12px",display:"flex",alignItems:"center",gap:10,animation:"fadeUp .35s ease both",animationDelay:`${Math.min(i, 12) * .03}s`}}>
+                  <div style={{flex:1,minWidth:0}}>
+                    <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:700,fontSize:".92rem",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{r.team}</div>
+                    <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".52rem",letterSpacing:2,color:r.now ? "#e8ff00" : "#ffffff40"}}>{r.now ? `IN ${SEASON.label.toUpperCase()}` : "NOT IN THE DIVISION"}</div>
+                  </div>
+                  {r.pl ? (
+                    <>
+                      <div style={{display:"flex",height:8,width:90,flexShrink:0,background:"#ffffff08",overflow:"hidden"}} title={`${r.w}W ${r.d}D ${r.l}L`}>
+                        <div className="bar-grow" style={{width:`${r.w / r.pl * 100}%`,background:"#22aa44"}} />
+                        <div className="bar-grow" style={{width:`${r.d / r.pl * 100}%`,background:"#cc8800"}} />
+                        <div className="bar-grow" style={{width:`${r.l / r.pl * 100}%`,background:"#cc3333"}} />
+                      </div>
+                      <div style={{width:96,textAlign:"right",flexShrink:0,fontFamily:"'Oswald',sans-serif"}}>
+                        <div style={{fontWeight:800,fontSize:".85rem",color:verdictCol}}>{r.w}-{r.d}-{r.l}</div>
+                        <div style={{fontSize:".55rem",letterSpacing:1,color:"#ffffff50"}}>{r.pl} PLAYED · {r.gf}–{r.ga}</div>
+                      </div>
+                    </>
+                  ) : (
+                    <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:800,fontSize:".6rem",letterSpacing:2,padding:"3px 9px",border:"1px solid #60cfff55",color:"#60cfff",flexShrink:0}}>NEW TO US</div>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
         </main>
@@ -2354,7 +2839,7 @@ export default function App() {
               const opp = isSFC(m.home) ? m.away : m.home;
               return (
                 <button key={i} onClick={() => setupPredMatch({opp, date:m.date, home:m.home, away:m.away})} style={{display:"block",width:"100%",background:"#ffffff08",border:"1px solid #ffffff14",padding:"12px 16px",cursor:"pointer",textAlign:"left",marginBottom:6,transition:"all .15s"}} className="pred-row">
-                  <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:700,fontSize:".95rem",color:"#e8ff00"}}>SECTION FC vs {opp==="VACANCY"?"TBD":opp}</div>
+                  <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:700,fontSize:".95rem",color:"#e8ff00"}}>SECTION FC vs {teamName(opp)}</div>
                   <div style={{fontFamily:"'Oswald',sans-serif",fontSize:".62rem",color:"#ffffff44",letterSpacing:2,marginTop:2}}>{m.date} · {m.time}</div>
                 </button>
               );
