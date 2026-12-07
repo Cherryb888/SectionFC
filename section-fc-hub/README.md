@@ -81,16 +81,22 @@ Takes about 30 seconds.
 
 League data lives in `src/seasons/`, one file per season:
 
-- `autumn-2026.js` is the live season, ten gameweeks to Mon 30 Nov. Each
-  week, move the gameweek from `FIXTURES` to the top of `RESULTS` and add
-  the scores. The league table is worked out from the results.
-- `2026.js` is last season, closed: its results, final table, final player
-  totals and the words on the 2026 Review page.
+- `winter-2026-27.js` is the live season, fourteen gameweeks, Mon 7 Dec 2026
+  to Mon 15 Mar 2027. Each week, move the gameweek from `FIXTURES` to the top
+  of `RESULTS` and add the scores. The league table is worked out from the
+  results. `VACANCY` is the league's empty slot; it shows as TBC.
+- `autumn-2026.js` and `2026.js` are closed: their results, final table,
+  final player totals and the words on their Season Review pages.
+
+To close a season: give its file a final `table`, `stats` and `review`, add
+a new live file, and point `SEASON` / `ARCHIVE` at them in `App.jsx`. The
+Season Reviews, Club Records, and the season switches on Matches, Table and
+Squad Stats pick the rest up on their own.
 
 Player stats, form and match reports live in Firestore and come in through
 the post-match report on the Matchday Squad page. `new-season.mjs` is the
-script that rolled Firestore over to Autumn 2026; it archived 2026 to
-`seasonArchive/2026` first.
+script that rolled Firestore over to Winter 2026/27; it archived Autumn 2026
+to `seasonArchive/autumn-2026` first (2026 is in `seasonArchive/2026`).
 
 A report that comes in as a message rather than through the app can go in
 with `apply-report.mjs`: put the games in `MATCHES`, oldest first, run it once without a flag
